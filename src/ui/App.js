@@ -476,7 +476,7 @@ class LuminaCamApp {
 
     const loop = (now) => {
       if (!this.camera.ready) return;
-      if (this.compareModal.classList.contains('hidden')) {
+      if (!this.isCapturing && this.compareModal.classList.contains('hidden')) {
         const hasNewFrame = hasVFC ? this.videoFrameSeq !== this.lastRenderedSeq : now - this.lastPreviewTime >= 32;
         if (hasNewFrame || this.previewDirty || this.state.zebra) {
           this.lastRenderedSeq = this.videoFrameSeq;
@@ -993,9 +993,15 @@ class LuminaCamApp {
     ctx.drawImage(bitmap, sx, sy, cropW, cropH, 0, 0, pw, ph);
 
     const blob = await new Promise((resolve) => c.toBlob((b) => resolve(b), 'image/jpeg', 0.9));
+    if (blob) {
+      c.width = 0;
+      c.height = 0;
+      return blob;
+    }
+    const dataUrl = c.toDataURL('image/jpeg', 0.9);
     c.width = 0;
     c.height = 0;
-    return blob;
+    return (await fetch(dataUrl)).blob();
   }
 
   async _handleShutter() {
@@ -1049,29 +1055,43 @@ class LuminaCamApp {
       this._setShutterProgress(0.88);
 
       const isPro = this.state.mode === 3;
-      const result = await this.pipeline.processBurst(orderedFrames, {
-        modeIndex: this.state.mode,
-        profile: this.state.profile,
-        intensity: this.state.intensity,
-        zoom: this.state.zoom,
-        aspectMode: this.state.aspectMode,
-        ev: isPro ? this.state.pro.ev : this.state.ev,
-        wb: isPro ? this.state.pro.wb : 0.0,
-        contrast: isPro ? this.state.pro.contrast : 1.0,
-        proSharpness: isPro ? this.state.pro.sharpness : 1.0,
-        focusX: this.state.focusX,
-        focusY: this.state.focusY,
-        faceBoxes: this.state.mode === 1 ? this.detectedFaces : []
-      });
+      let result;
+      try {
+        result = await this.pipeline.processBurst(orderedFrames, {
+          modeIndex: this.state.mode,
+          profile: this.state.profile,
+          intensity: this.state.intensity,
+          zoom: this.state.zoom,
+          aspectMode: this.state.aspectMode,
+          ev: isPro ? this.state.pro.ev : this.state.ev,
+          wb: isPro ? this.state.pro.wb : 0.0,
+          contrast: isPro ? this.state.pro.contrast : 1.0,
+          proSharpness: isPro ? this.state.pro.sharpness : 1.0,
+          focusX: this.state.focusX,
+          focusY: this.state.focusY,
+          faceBoxes: this.state.mode === 1 ? this.detectedFaces : []
+        });
+      } catch (gpuErr) {
+        console.warn('WebGL2 burst processing failed, falling back to sharpest frame:', gpuErr);
+        result = {
+          blob: rawBlob,
+          width: capped.width,
+          height: capped.height,
+          durationMs: 0
+        };
+        this._showToast(`GPU fallback: ${gpuErr?.message || 'saved base frame'}`, 3200);
+      }
 
       this._setShutterProgress(1.0);
       this._openCompareModal(rawBlob, result, bestIndex + 1);
     } catch (err) {
       console.error('Burst capture failed:', err);
-      this._showToast('Capture failed — please try again');
+      const detail = err?.message || err?.name || 'Please try again';
+      this._showToast(`Capture failed: ${detail}`, 3600);
     } finally {
       for (const b of bitmaps) {
         if (b && typeof b.close === 'function') b.close();
+        else if (b && 'width' in b) { b.width = 0; b.height = 0; }
       }
       this.burstProgressPill.classList.add('hidden');
       this.btnShutter.classList.remove('capturing');
@@ -1239,11 +1259,11 @@ class LuminaCamApp {
     }
   }
 
-  _showToast(msg) {
+  _showToast(msg, durationMs = 2400) {
     clearTimeout(this.toastTimer);
     this.toastEl.textContent = msg;
     this.toastEl.classList.remove('hidden');
-    this.toastTimer = setTimeout(() => this.toastEl.classList.add('hidden'), 2200);
+    this.toastTimer = setTimeout(() => this.toastEl.classList.add('hidden'), durationMs);
   }
 }
 

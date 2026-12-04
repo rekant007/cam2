@@ -218,15 +218,62 @@ export class CameraController {
     }
   }
 
+  async _grabVideoFrame(width, height, needsResize) {
+    if (needsResize) {
+      try {
+        return await createImageBitmap(this.video, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
+      } catch {
+        // Fallback if resize options on HTMLVideoElement are rejected
+      }
+    }
+
+    try {
+      return await createImageBitmap(this.video);
+    } catch {
+      // Fallback for mobile browsers/WebViews that reject createImageBitmap(HTMLVideoElement)
+      const c = document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      const ctx = c.getContext('2d', { alpha: false });
+      ctx.drawImage(this.video, 0, 0, width, height);
+      try {
+        const bmp = await createImageBitmap(c);
+        c.width = 0;
+        c.height = 0;
+        return bmp;
+      } catch {
+        return c;
+      }
+    }
+  }
+
   /**
-   * Capture 5 consecutive ImageBitmaps (~50ms apart), capped at 8MP (3264x2448).
+   * Capture consecutive ImageBitmaps (~50ms apart), capped at 8MP (or 1920x1440 on 4GB phones).
    * @param {number} count
    * @param {number} intervalMs
    * @param {(step: number, total: number) => void} onProgress
-   * @returns {Promise<ImageBitmap[]>}
+   * @returns {Promise<(ImageBitmap|HTMLCanvasElement)[]>}
    */
   async captureBurst(count = 5, intervalMs = 50, onProgress = null) {
-    if (!this.ready || this.video.readyState < 2 || this.video.videoWidth === 0) {
+    if (!this.ready) {
+      throw new Error('Camera is not active.');
+    }
+
+    if (this.video.readyState < 2 || this.video.videoWidth === 0) {
+      await new Promise((resolve) => {
+        let tries = 0;
+        const poll = () => {
+          if ((this.video.readyState >= 2 && this.video.videoWidth > 0) || tries++ >= 12) {
+            resolve();
+            return;
+          }
+          setTimeout(poll, 45);
+        };
+        poll();
+      });
+    }
+
+    if (this.video.readyState < 2 || this.video.videoWidth === 0) {
       throw new Error('Camera video stream is not ready.');
     }
 
@@ -238,18 +285,14 @@ export class CameraController {
     const bitmaps = [];
     try {
       for (let i = 0; i < count; i++) {
-        let bmp;
-        if (needsResize) {
-          try {
-            bmp = await createImageBitmap(this.video, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
-          } catch {
-            // Some mobile browsers reject resize options on HTMLVideoElement; pipeline handles resizing
-            bmp = await createImageBitmap(this.video);
-          }
-        } else {
-          bmp = await createImageBitmap(this.video);
+        try {
+          const frame = await this._grabVideoFrame(width, height, needsResize);
+          bitmaps.push(frame);
+        } catch (frameErr) {
+          // If at least one frame succeeded, proceed with what was captured instead of failing the shot
+          if (bitmaps.length > 0) break;
+          throw frameErr;
         }
-        bitmaps.push(bmp);
 
         if (onProgress) onProgress(i + 1, count);
         if (i < count - 1) {
@@ -260,6 +303,7 @@ export class CameraController {
     } catch (err) {
       for (const b of bitmaps) {
         if (b && typeof b.close === 'function') b.close();
+        else if (b && 'width' in b) { b.width = 0; b.height = 0; }
       }
       throw err;
     }

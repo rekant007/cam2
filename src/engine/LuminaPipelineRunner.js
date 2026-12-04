@@ -344,6 +344,10 @@ export class LuminaPipelineRunner {
       resPong = this._createFBOForTexture(this.pool.pong);
     }
 
+    if (!resBase.complete) {
+      throw new Error('Base WebGL2 framebuffer incomplete.');
+    }
+
     this.pool.fboBase = resBase.fbo;
     this.pool.fboPing = resPing.fbo;
     this.pool.fboPong = resPong.fbo;
@@ -375,30 +379,38 @@ export class LuminaPipelineRunner {
 
   _uploadFrameAndClose(tex, bitmap, targetW, targetH) {
     const gl = this.gl;
-    let uploadSource = bitmap;
-    let resizedBitmap = null;
 
     try {
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       if (bitmap.width === targetW && bitmap.height === targetH) {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+        try {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+        } catch {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+        }
       } else {
-        // Fallback resize path when an imported photo exceeds 8MP
+        // Fallback resize path when source dimensions differ from capped pool size
         const tmp = document.createElement('canvas');
         tmp.width = targetW;
         tmp.height = targetH;
         const ctx = tmp.getContext('2d', { alpha: false });
         ctx.drawImage(bitmap, 0, 0, targetW, targetH);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, tmp);
+        try {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, tmp);
+        } catch {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tmp);
+        }
         tmp.width = 0;
         tmp.height = 0;
       }
       gl.bindTexture(gl.TEXTURE_2D, null);
     } finally {
-      if (resizedBitmap) resizedBitmap.close();
-      if (uploadSource && typeof uploadSource.close === 'function') {
-        uploadSource.close();
+      if (bitmap && typeof bitmap.close === 'function') {
+        bitmap.close();
+      } else if (bitmap && 'width' in bitmap) {
+        bitmap.width = 0;
+        bitmap.height = 0;
       }
     }
   }
@@ -428,6 +440,39 @@ export class LuminaPipelineRunner {
     return { outW, outH, cropX, cropY, outAspect: outW / outH };
   }
 
+  async _encodeCanvasToJpegBlob(w, h) {
+    if (this.useOffscreen && typeof this.canvas.convertToBlob === 'function') {
+      try {
+        const b = await this.canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
+        if (b) return b;
+      } catch {
+        // Fall through to 2D HTMLCanvasElement copy for mobile drivers where OffscreenCanvas WebGL readback fails
+      }
+    }
+
+    if (!this.useOffscreen && typeof this.canvas.toBlob === 'function') {
+      const b = await new Promise((resolve) => this.canvas.toBlob((res) => resolve(res), 'image/jpeg', 0.95));
+      if (b) return b;
+    }
+
+    const out = document.createElement('canvas');
+    out.width = w;
+    out.height = h;
+    const ctx = out.getContext('2d', { alpha: false });
+    ctx.drawImage(this.canvas, 0, 0, w, h);
+    const blob = await new Promise((resolve) => out.toBlob((res) => resolve(res), 'image/jpeg', 0.95));
+    if (blob) {
+      out.width = 0;
+      out.height = 0;
+      return blob;
+    }
+
+    const dataUrl = out.toDataURL('image/jpeg', 0.95);
+    out.width = 0;
+    out.height = 0;
+    return (await fetch(dataUrl)).blob();
+  }
+
   /**
    * Process 1..5 burst ImageBitmaps (index 0 = sharpest frame) through the 3-stage pipeline.
    * Immediately closes all ImageBitmaps after GPU upload.
@@ -441,8 +486,13 @@ export class LuminaPipelineRunner {
     }
 
     const t0 = performance.now();
+    if (this.gl && this.gl.isContextLost()) {
+      this.contextLost = true;
+      this.programs = null;
+      this._initPromise = null;
+    }
     await this.init();
-    if (this.contextLost) {
+    if (this.contextLost || !this.gl || this.gl.isContextLost()) {
       throw new Error('WebGL2 context lost during processing.');
     }
 
@@ -583,15 +633,7 @@ export class LuminaPipelineRunner {
       gl.bindVertexArray(null);
       gl.finish();
 
-      const blob = this.useOffscreen
-        ? await this.canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 })
-        : await new Promise((resolve, reject) =>
-            this.canvas.toBlob(
-              (b) => (b ? resolve(b) : reject(new Error('Failed to encode JPEG blob.'))),
-              'image/jpeg',
-              0.95
-            )
-          );
+      const blob = await this._encodeCanvasToJpegBlob(crop.outW, crop.outH);
 
       return {
         blob,
