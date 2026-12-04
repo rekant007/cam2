@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="Lumora Camera — 100% client-side computational photography camera PWA with Smart HDR, Portrait Bokeh, and Night Mode." />
+  <meta name="description" content="Lumina SteadyCore OIS — 100% client-side computational photography camera PWA with semantic Face/Sky/Background WebGL2 shaders." />
 
-  <title>Lumora Camera</title>
+  <title>Lumina SteadyCore OIS</title>
 
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
@@ -32,7 +32,7 @@
 
       <div id="statusPill" class="hdr-pill" aria-live="polite">
         <span class="hdr-dot"></span>
-        <span id="statusText">SMART HDR</span>
+        <span id="statusText">LUMINA STEADYCORE OIS</span>
       </div>
 
       <div class="top-right-group">
@@ -166,6 +166,13 @@
         </div>
       </section>
 
+      <!-- Flagship Color Science Profile Selector -->
+      <div id="profileBar" class="profile-bar" role="radiogroup" aria-label="Color Science Profile">
+        <button class="profile-pill active" data-profile="0" data-name="LUMINA TRUE" type="button" role="radio" aria-checked="true">LUMINA TRUE</button>
+        <button class="profile-pill" data-profile="1" data-name="VIVID HDR" type="button" role="radio" aria-checked="false">VIVID HDR</button>
+        <button class="profile-pill" data-profile="2" data-name="CINE PORTRAIT" type="button" role="radio" aria-checked="false">CINE PORTRAIT</button>
+      </div>
+
       <!-- 5-Mode Horizontal Swipe Carousel -->
       <nav id="modeWheel" class="mode-wheel" aria-label="Camera Modes">
         <div class="mode-center-dot" aria-hidden="true"></div>
@@ -209,7 +216,7 @@
     <section id="reviewModal" class="review-modal hidden" aria-label="Before and After Comparison">
       <header class="review-top-bar">
         <button id="btnRetake" class="review-text-btn" type="button">Retake</button>
-        <div id="reviewMeta" class="review-meta-pill">SMART HDR • 1920×1440 • 120ms</div>
+        <div id="reviewMeta" class="review-meta-pill">OIS Lock: 0.0px • Face + Sky Masks Active • 120ms</div>
         <button id="btnShare" class="review-icon-btn hidden" type="button" aria-label="Share Photo">
           <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
@@ -225,7 +232,7 @@
           <img id="imgAfter" class="compare-img compare-img-after" alt="Lumora WebGL enhanced photo" />
 
           <span class="compare-tag tag-before">RAW SENSOR</span>
-          <span class="compare-tag tag-after">LUMORA HDR</span>
+          <span id="tagAfter" class="compare-tag tag-after">LUMINA TRUE</span>
 
           <div id="splitDivider" class="split-divider">
             <div id="splitHandle" class="split-handle" role="slider" aria-label="Before and After Comparison Slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
@@ -239,7 +246,7 @@
       </div>
 
       <footer class="review-bottom-bar">
-        <span class="compare-hint">Drag slider to compare Raw vs Lumora</span>
+        <span class="compare-hint">Drag slider to compare Raw vs Lumina SteadyCore</span>
         <button id="btnSaveHD" class="save-hd-btn" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />

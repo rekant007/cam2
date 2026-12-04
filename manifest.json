@@ -1,7 +1,7 @@
 {
-  "name": "Lumora Camera — Computational HDR",
-  "short_name": "Lumora",
-  "description": "100% client-side computational photography camera PWA bringing Smart HDR, Portrait Bokeh, and Night Mode to budget Android phones.",
+  "name": "Lumina SteadyCore Camera",
+  "short_name": "Lumina",
+  "description": "100% client-side computational photography camera PWA with semantic Face/Sky/Background WebGL2 shaders.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

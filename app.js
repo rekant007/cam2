@@ -1,20 +1,21 @@
-import { LumoraPreviewEngine, LumoraCaptureEngine } from './webgl-engine.js';
+import { LuminaPreviewEngine, LuminaSteadyCoreEngine } from './lumina-steadycore.js';
+import { SemanticMasker } from './semantic-masker.js';
 
 const MODES = ['PHOTO', 'PORTRAIT', 'NIGHT', 'PRO', 'DOC'];
 const MODE_META = {
-  PHOTO: { label: 'SMART HDR', burst: 2, intervalMs: 35 },
-  PORTRAIT: { label: 'PORTRAIT', burst: 1, intervalMs: 0 },
-  NIGHT: { label: 'NIGHT 3x', burst: 3, intervalMs: 55 },
-  PRO: { label: 'PRO MANUAL', burst: 1, intervalMs: 0 },
-  DOC: { label: 'DOC SCAN', burst: 1, intervalMs: 0 }
+  PHOTO: { label: 'LUMINA STEADYCORE OIS', burst: 2, intervalMs: 35 },
+  PORTRAIT: { label: 'ZEISS BOKEH OIS', burst: 1, intervalMs: 0 },
+  NIGHT: { label: 'NIGHT STEADYCORE 3x', burst: 3, intervalMs: 55 },
+  PRO: { label: 'PRO MANUAL OIS', burst: 1, intervalMs: 0 },
+  DOC: { label: 'DOC SCAN OIS', burst: 1, intervalMs: 0 }
 };
 
+const PROFILES = ['LUMINA TRUE', 'VIVID HDR', 'CINE PORTRAIT'];
 const TIMER_OPTIONS = [0, 3, 10];
 const MAX_CAPTURE_DIM = 1920;
 
-class LumoraCameraApp {
+class LuminaCameraApp {
   constructor() {
-    // DOM References
     this.video = document.getElementById('cameraVideo');
     this.previewCanvas = document.getElementById('previewCanvas');
     this.viewfinderStage = document.getElementById('viewfinderStage');
@@ -51,6 +52,9 @@ class LumoraCameraApp {
     this.valProShp = document.getElementById('valProShp');
     this.btnProReset = document.getElementById('btnProReset');
 
+    this.profileBar = document.getElementById('profileBar');
+    this.profileButtons = Array.from(this.profileBar.querySelectorAll('.profile-pill'));
+
     this.modeWheel = document.getElementById('modeWheel');
     this.modeTrack = document.getElementById('modeTrack');
     this.modeButtons = Array.from(this.modeTrack.querySelectorAll('.mode-item'));
@@ -70,6 +74,7 @@ class LumoraCameraApp {
     this.btnRetake = document.getElementById('btnRetake');
     this.btnShare = document.getElementById('btnShare');
     this.reviewMeta = document.getElementById('reviewMeta');
+    this.tagAfter = document.getElementById('tagAfter');
     this.compareStage = document.getElementById('compareStage');
     this.compareViewport = document.getElementById('compareViewport');
     this.imgBefore = document.getElementById('imgBefore');
@@ -79,8 +84,9 @@ class LumoraCameraApp {
     this.btnSaveHD = document.getElementById('btnSaveHD');
     this.toastEl = document.getElementById('toast');
 
-    // App State
+    // State
     this.modeIndex = 0;
+    this.profileIndex = 0; // 0=LUMINA TRUE, 1=VIVID HDR, 2=CINE PORTRAIT
     this.facingMode = 'environment';
     this.stream = null;
     this.videoTrack = null;
@@ -90,25 +96,22 @@ class LumoraCameraApp {
     this.isCapturing = false;
     this.cameraReady = false;
 
-    // Focus & Exposure
     this.focusX = 0.5;
     this.focusY = 0.42;
     this.evOffset = 0.0;
     this.proParams = { ev: 0.0, wb: 0.0, contrast: 1.0, sharpness: 1.0 };
     this.focusFadeTimer = null;
 
-    // Face detection (optional native FaceDetector in Chrome)
-    this.faceDetector = 'FaceDetector' in window ? new window.FaceDetector({ fastMode: true, maxDetectedFaces: 4 }) : null;
+    // Engines
+    this.semanticMasker = new SemanticMasker();
     this.detectedFaces = [];
     this.lastFaceCheck = 0;
     this.faceCanvas = document.createElement('canvas');
 
-    // WebGL2 Engines
-    this.previewEngine = new LumoraPreviewEngine(this.previewCanvas);
-    this.captureEngine = new LumoraCaptureEngine();
+    this.previewEngine = new LuminaPreviewEngine(this.previewCanvas);
+    this.steadyCoreEngine = new LuminaSteadyCoreEngine();
     this.rafId = null;
 
-    // Review State (object URLs freed immediately on retake)
     this.currentReview = null;
     this.lastThumbUrl = null;
     this.splitPercent = 50;
@@ -120,6 +123,7 @@ class LumoraCameraApp {
   _init() {
     this._bindEvents();
     this._updateModeUI(0, false);
+    this._setProfile(0);
     this._registerServiceWorker();
     this.startCamera();
   }
@@ -139,7 +143,7 @@ class LumoraCameraApp {
     this.cameraFallback.classList.add('hidden');
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      this._showCameraFallback('Camera API requires HTTPS or localhost. You can still enhance any gallery photo.');
+      this._showCameraFallback('Camera API requires HTTPS or localhost. You can still test Lumina SteadyCore on any gallery photo.');
       return;
     }
 
@@ -163,7 +167,6 @@ class LumoraCameraApp {
       this._startPreviewLoop();
     } catch (err) {
       console.warn('Camera start error:', err);
-      // Retry with looser constraints on older budget devices
       try {
         this.stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
@@ -180,7 +183,7 @@ class LumoraCameraApp {
         this._showCameraFallback(
           fallbackErr.name === 'NotAllowedError'
             ? 'Camera permission was denied. Enable it in browser settings or enhance a photo from your gallery.'
-            : 'No live camera detected. You can test Lumora WebGL2 Smart HDR on any gallery photo.'
+            : 'No live camera detected. You can test Lumina SteadyCore Semantic HDR on any gallery photo.'
         );
       }
     }
@@ -220,6 +223,7 @@ class LumoraCameraApp {
         const effectiveEv = isPro ? this.proParams.ev : this.evOffset;
         this.previewEngine.renderFrame(this.video, {
           modeIndex: this.modeIndex,
+          profileIndex: this.profileIndex,
           ev: effectiveEv,
           wb: isPro ? this.proParams.wb : 0.0,
           contrast: isPro ? this.proParams.contrast : 1.0,
@@ -229,8 +233,7 @@ class LumoraCameraApp {
           focusY: this.focusY
         });
 
-        // Throttled lightweight face detection ONLY in Portrait mode
-        if (this.modeIndex === 1 && this.faceDetector && now - this.lastFaceCheck > 450) {
+        if (this.modeIndex === 1 && this.semanticMasker.nativeFaceDetector && now - this.lastFaceCheck > 450) {
           this.lastFaceCheck = now;
           this._detectFacesLightweight();
         }
@@ -241,7 +244,8 @@ class LumoraCameraApp {
   }
 
   async _detectFacesLightweight() {
-    if (!this.faceDetector || this.video.readyState < 2 || this.video.videoWidth === 0) return;
+    const detector = this.semanticMasker.nativeFaceDetector;
+    if (!detector || this.video.readyState < 2 || this.video.videoWidth === 0) return;
     const vw = this.video.videoWidth;
     const vh = this.video.videoHeight;
     const w = 240;
@@ -260,7 +264,7 @@ class LumoraCameraApp {
     ctx.restore();
 
     try {
-      const faces = await this.faceDetector.detect(this.faceCanvas);
+      const faces = await detector.detect(this.faceCanvas);
       this.detectedFaces = faces.slice(0, 4).map((f) => {
         const b = f.boundingBox;
         return {
@@ -271,23 +275,20 @@ class LumoraCameraApp {
         };
       });
       this.portraitBadgeText.textContent =
-        this.detectedFaces.length > 0 ? `PORTRAIT • ${this.detectedFaces.length} FACE LOCKED` : 'NATURAL LIGHT • TAP SUBJECT';
+        this.detectedFaces.length > 0 ? `ZEISS PORTRAIT • ${this.detectedFaces.length} FACE LOCKED` : 'NATURAL LIGHT • TAP SUBJECT';
     } catch {
-      // Ignore transient detector errors
+      // Ignore transient face errors
     }
   }
 
   _bindEvents() {
-    // Top bar controls
     this.btnFlash.addEventListener('click', () => this._toggleFlash());
     this.btnGrid.addEventListener('click', () => this._toggleGrid());
     this.btnTimer.addEventListener('click', () => this._cycleTimer());
 
-    // Shutter & Switch Camera
     this.btnShutter.addEventListener('click', () => this._handleShutterPress());
     this.btnSwitchCam.addEventListener('click', () => this._switchCamera());
 
-    // Gallery / Import photo
     this.btnGallery.addEventListener('click', () => {
       if (this.currentReview) {
         this.reviewModal.classList.remove('hidden');
@@ -299,7 +300,14 @@ class LumoraCameraApp {
     this.btnRetryCamera.addEventListener('click', () => this.startCamera());
     this.fileInput.addEventListener('change', (e) => this._handleImportedFile(e));
 
-    // Mode wheel click & horizontal swipe
+    this.profileButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.profile);
+        this._setProfile(idx);
+        navigator.vibrate?.(6);
+      });
+    });
+
     this.modeButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.index);
@@ -311,6 +319,15 @@ class LumoraCameraApp {
     this._bindViewfinderGestures();
     this._bindProSliders();
     this._bindReviewModal();
+  }
+
+  _setProfile(idx) {
+    this.profileIndex = idx;
+    this.profileButtons.forEach((btn, i) => {
+      const active = i === idx;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
   }
 
   _bindModeWheelSwipe() {
@@ -335,7 +352,7 @@ class LumoraCameraApp {
     let startX = 0;
     let startY = 0;
     let startEv = 0;
-    let mode = null; // 'ev' | 'swipe' | null
+    let mode = null;
 
     this.viewfinderStage.addEventListener('pointerdown', (e) => {
       if (!this.cameraReady || this.isCapturing) return;
@@ -399,18 +416,15 @@ class LumoraCameraApp {
     this.focusReticle.classList.toggle('flip-sun', localX > rect.width - 125);
     this.focusReticle.classList.remove('hidden', 'dimmed');
 
-    // Restart pulse animation cleanly
     const box = this.focusReticle.querySelector('.focus-box');
     box.style.animation = 'none';
     void box.offsetWidth;
     box.style.animation = '';
 
-    // Map tap coordinates accurately onto video texture UV (accounting for object-fit: cover)
     const uv = this._clientToVideoUV(clientX, clientY);
     this.focusX = uv.x;
     this.focusY = uv.y;
 
-    // Best-effort hardware AF point if supported on Android Chrome
     if (this.videoTrack && typeof this.videoTrack.applyConstraints === 'function') {
       const caps = typeof this.videoTrack.getCapabilities === 'function' ? this.videoTrack.getCapabilities() : {};
       if (caps.focusMode && caps.focusMode.includes('single-shot')) {
@@ -438,11 +452,9 @@ class LumoraCameraApp {
     let ny = (clientY - rect.top) / rect.height;
 
     if (videoRatio > viewRatio) {
-      // Video cropped horizontally
       const visibleFrac = viewRatio / videoRatio;
       nx = (nx - 0.5) * visibleFrac + 0.5;
     } else {
-      // Video cropped vertically
       const visibleFrac = videoRatio / viewRatio;
       ny = (ny - 0.5) * visibleFrac + 0.5;
     }
@@ -485,7 +497,6 @@ class LumoraCameraApp {
       this.valProCtr.textContent = this.proParams.contrast.toFixed(2);
       this.valProShp.textContent = this.proParams.sharpness.toFixed(2);
 
-      // Keep Sun slider in sync with PRO EV
       const pct = ((2.0 - this.proParams.ev) / 4.0) * 100;
       this.sunHandle.style.top = `${pct}%`;
       this.evReadout.textContent = `${this.proParams.ev > 0 ? '+' : ''}${this.proParams.ev.toFixed(1)} EV`;
@@ -524,7 +535,6 @@ class LumoraCameraApp {
       btn.classList.toggle('active', i === idx);
     });
 
-    // Center active item (item 2 = center of 5 items of 72px width)
     const offsetPx = (2 - idx) * 72;
     this.modeTrack.style.transition = animate ? '' : 'none';
     this.modeTrack.style.transform = `translateX(${offsetPx}px)`;
@@ -623,9 +633,9 @@ class LumoraCameraApp {
     const modeName = MODES[this.modeIndex];
     const meta = MODE_META[modeName];
     const burstCanvases = [];
+    let semanticResult = null;
 
     try {
-      // Front-camera screen flash pulse if flash is enabled
       if (this.flashOn && this.facingMode === 'user') {
         this.screenFlash.classList.remove('hidden');
         await new Promise((r) => setTimeout(r, 90));
@@ -633,9 +643,8 @@ class LumoraCameraApp {
 
       this.processingOverlay.classList.remove('hidden');
       this.processingLabel.textContent =
-        meta.burst === 3 ? 'Night Burst (Hold steady)...' : meta.burst === 2 ? 'Smart HDR Burst...' : 'Processing...';
+        meta.burst === 3 ? 'Night SteadyCore 3x...' : meta.burst === 2 ? 'SteadyCore OIS Burst...' : 'Semantic Masking...';
 
-      // Capture 1..3 burst frames capped at <= 1920px
       const vw = this.video.videoWidth;
       const vh = this.video.videoHeight;
       const scale = Math.min(1, MAX_CAPTURE_DIM / Math.max(vw, vh));
@@ -664,36 +673,47 @@ class LumoraCameraApp {
       }
 
       this.screenFlash.classList.add('hidden');
-      this.processingLabel.textContent = 'WebGL2 Smart HDR...';
+      this.processingLabel.textContent = 'Multi-Layer WebGL2...';
 
-      // Encode raw frame 0 BEFORE WebGL pipeline and canvas disposal
+      // Fast 256x256 Semantic Masking (Face/Skin + Subject + Sky)
+      semanticResult = await this.semanticMasker.generateMasks(burstCanvases[0], {
+        focusX: this.focusX,
+        focusY: this.focusY,
+        preDetectedFaces: this.detectedFaces
+      });
+
       const rawBlob = await new Promise((resolve) =>
         burstCanvases[0].toBlob((b) => resolve(b), 'image/jpeg', 0.92)
       );
 
       const isPro = this.modeIndex === 3;
-      const result = await this.captureEngine.processShot(burstCanvases, {
+      const result = await this.steadyCoreEngine.processShot(burstCanvases, semanticResult, {
         modeIndex: this.modeIndex,
+        profileIndex: this.profileIndex,
         ev: isPro ? this.proParams.ev : this.evOffset,
         wb: isPro ? this.proParams.wb : 0.0,
         contrast: isPro ? this.proParams.contrast : 1.0,
         sharpness: isPro ? this.proParams.sharpness : 1.0,
         focusX: this.focusX,
         focusY: this.focusY,
-        faceBoxes: this.modeIndex === 1 ? this.detectedFaces : []
+        faceBoxes: this.detectedFaces
       });
 
-      this._openReviewModal(rawBlob, result, meta.label);
+      this._openReviewModal(rawBlob, result);
     } catch (err) {
       console.error('Capture failed:', err);
       this._showToast('Processing error — please try again');
     } finally {
-      // Immediate low-RAM cleanup of raw burst canvases
+      // Immediate low-RAM cleanup of burst canvases & 256x256 mask buffer
       for (const c of burstCanvases) {
         c.width = 0;
         c.height = 0;
       }
       burstCanvases.length = 0;
+      if (semanticResult?.maskCanvas) {
+        semanticResult.maskCanvas.width = 0;
+        semanticResult.maskCanvas.height = 0;
+      }
       this.screenFlash.classList.add('hidden');
       this.processingOverlay.classList.add('hidden');
       this.btnShutter.classList.remove('capturing');
@@ -708,9 +728,10 @@ class LumoraCameraApp {
     if (!file) return;
 
     this.processingOverlay.classList.remove('hidden');
-    this.processingLabel.textContent = 'Enhancing Photo...';
+    this.processingLabel.textContent = 'Semantic Analysis...';
 
     let bitmap = null;
+    let semanticResult = null;
     const tempCanvas = document.createElement('canvas');
 
     try {
@@ -726,36 +747,28 @@ class LumoraCameraApp {
       bitmap.close();
       bitmap = null;
 
-      // Optional face detection for imported Portrait photos
-      let faces = [];
-      if (this.modeIndex === 1 && this.faceDetector) {
-        try {
-          const detected = await this.faceDetector.detect(tempCanvas);
-          faces = detected.slice(0, 4).map((f) => ({
-            cx: (f.boundingBox.x + f.boundingBox.width * 0.5) / w,
-            cy: (f.boundingBox.y + f.boundingBox.height * 0.5) / h,
-            rx: (f.boundingBox.width * 0.5) / w,
-            ry: (f.boundingBox.height * 0.5) / h
-          }));
-        } catch {
-          faces = [];
-        }
-      }
+      semanticResult = await this.semanticMasker.generateMasks(tempCanvas, {
+        focusX: 0.5,
+        focusY: 0.42
+      });
 
+      this.processingLabel.textContent = 'SteadyCore WebGL2...';
       const rawBlob = await new Promise((resolve) => tempCanvas.toBlob((b) => resolve(b), 'image/jpeg', 0.92));
+
       const isPro = this.modeIndex === 3;
-      const result = await this.captureEngine.processShot([tempCanvas], {
+      const result = await this.steadyCoreEngine.processShot([tempCanvas], semanticResult, {
         modeIndex: this.modeIndex,
+        profileIndex: this.profileIndex,
         ev: isPro ? this.proParams.ev : this.evOffset,
         wb: isPro ? this.proParams.wb : 0.0,
         contrast: isPro ? this.proParams.contrast : 1.0,
         sharpness: isPro ? this.proParams.sharpness : 1.0,
         focusX: 0.5,
         focusY: 0.42,
-        faceBoxes: faces
+        faceBoxes: semanticResult.stats.faceBoxes
       });
 
-      this._openReviewModal(rawBlob, result, MODE_META[MODES[this.modeIndex]].label);
+      this._openReviewModal(rawBlob, result);
     } catch (err) {
       console.error('Import enhance failed:', err);
       this._showToast('Could not load that image');
@@ -763,11 +776,29 @@ class LumoraCameraApp {
       if (bitmap) bitmap.close();
       tempCanvas.width = 0;
       tempCanvas.height = 0;
+      if (semanticResult?.maskCanvas) {
+        semanticResult.maskCanvas.width = 0;
+        semanticResult.maskCanvas.height = 0;
+      }
       this.processingOverlay.classList.add('hidden');
     }
   }
 
-  _openReviewModal(rawBlob, result, modeLabel) {
+  _formatSemanticTelemetry(result) {
+    const stats = result.semanticStats || {};
+    const layers = [];
+    if (stats.hasFace) layers.push('Face');
+    else if (stats.hasSubject) layers.push('Subject');
+    if (stats.hasSky) layers.push('Sky');
+
+    const maskLabel =
+      layers.length > 0 ? `${layers.join(' + ')} ${layers.length > 1 ? 'Masks' : 'Mask'} Active` : 'Scene Clarity Active';
+
+    const oisLabel = `OIS Lock: ${(result.oisLockPx ?? 0).toFixed(1)}px`;
+    return `${oisLabel} • ${maskLabel} • ${result.durationMs}ms`;
+  }
+
+  _openReviewModal(rawBlob, result) {
     this._disposeReviewUrls();
 
     const rawUrl = URL.createObjectURL(rawBlob);
@@ -781,7 +812,6 @@ class LumoraCameraApp {
       height: result.height
     };
 
-    // Update bottom-left thumbnail with a lightweight preview copy
     if (this.lastThumbUrl) URL.revokeObjectURL(this.lastThumbUrl);
     this.lastThumbUrl = URL.createObjectURL(result.blob);
     this.thumbImg.src = this.lastThumbUrl;
@@ -790,9 +820,9 @@ class LumoraCameraApp {
 
     this.imgBefore.src = rawUrl;
     this.imgAfter.src = enhancedUrl;
-    this.reviewMeta.textContent = `${modeLabel} • ${result.width}×${result.height} • ${result.durationMs}ms`;
+    this.tagAfter.textContent = PROFILES[this.profileIndex];
+    this.reviewMeta.textContent = this._formatSemanticTelemetry(result);
 
-    // Show native share button if file sharing is supported
     this.btnShare.classList.toggle('hidden', !navigator.canShare);
 
     this._setSplitPercent(50);
@@ -854,7 +884,7 @@ class LumoraCameraApp {
     const d = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-    return `LUMORA_${stamp}.jpg`;
+    return `LUMINA_${stamp}.jpg`;
   }
 
   _downloadPhoto() {
@@ -875,7 +905,7 @@ class LumoraCameraApp {
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
           files: [file],
-          title: 'Lumora HDR Photo'
+          title: 'Lumina SteadyCore Photo'
         });
       }
     } catch (err) {
@@ -896,5 +926,5 @@ class LumoraCameraApp {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  new LumoraCameraApp();
+  new LuminaCameraApp();
 });

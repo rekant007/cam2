@@ -124,14 +124,15 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 12px;
+  padding: 5px 11px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  font-size: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.07em;
   color: var(--text-primary);
+  white-space: nowrap;
 }
 
 .hdr-dot {
@@ -546,6 +547,40 @@ body {
   cursor: pointer;
 }
 
+/* Color Science Profile Selector Pills */
+.profile-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 9px;
+}
+
+.profile-pill {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(28, 28, 32, 0.78);
+  color: rgba(255, 255, 255, 0.74);
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+}
+
+.profile-pill:active {
+  transform: scale(0.94);
+}
+
+.profile-pill.active {
+  background: rgba(255, 214, 10, 0.16);
+  border-color: rgba(255, 214, 10, 0.72);
+  color: var(--ios-yellow);
+  box-shadow: 0 0 12px rgba(255, 214, 10, 0.18);
+}
+
 /* 5-Mode Horizontal Carousel */
 .mode-wheel {
   position: relative;
@@ -704,12 +739,12 @@ body {
   max-width: 560px;
   margin: 0 auto;
   background: #000000;
-  animation: fadeIn 0.2s ease-out;
+  animation: slideUpReview 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+@keyframes slideUpReview {
+  from { transform: translateY(10px); }
+  to { transform: translateY(0); }
 }
 
 .review-top-bar {

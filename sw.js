@@ -1,9 +1,10 @@
-const CACHE_NAME = 'lumora-pwa-v2';
+const CACHE_NAME = 'lumina-steadycore-v4';
 const APP_SHELL = [
   './',
   './index.html',
   './style.css',
-  './webgl-engine.js',
+  './lumina-steadycore.js',
+  './semantic-masker.js',
   './app.js',
   './manifest.json',
   './icons/icon-192.png',
