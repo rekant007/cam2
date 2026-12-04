@@ -16,15 +16,31 @@
 
 const MAX_PIXELS_8MP = 3264 * 2448; // 7,990,272 px (8MP max)
 const MAX_WIDTH_8MP = 3264;
+const MAX_PIXELS_4GB = 1920 * 1440; // 2,764,800 px (~2.8MP safe cap for 4GB RAM phones)
+const MAX_WIDTH_4GB = 1920;
+
+export function isLowMemoryDevice() {
+  if (typeof navigator === 'undefined') return false;
+  if (typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4) {
+    return true;
+  }
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  return isMobile && typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4;
+}
 
 export function computeCapped8MPSize(srcWidth, srcHeight) {
+  const lowMem = isLowMemoryDevice();
+  const maxDim = lowMem ? MAX_WIDTH_4GB : MAX_WIDTH_8MP;
+  const maxPixels = lowMem ? MAX_PIXELS_4GB : MAX_PIXELS_8MP;
+
   let scale = 1.0;
-  if (srcWidth > MAX_WIDTH_8MP) {
-    scale = Math.min(scale, MAX_WIDTH_8MP / srcWidth);
+  const longSide = Math.max(srcWidth, srcHeight);
+  if (longSide > maxDim) {
+    scale = Math.min(scale, maxDim / longSide);
   }
   const pixels = srcWidth * srcHeight * scale * scale;
-  if (pixels > MAX_PIXELS_8MP) {
-    scale *= Math.sqrt(MAX_PIXELS_8MP / pixels);
+  if (pixels > maxPixels) {
+    scale *= Math.sqrt(maxPixels / pixels);
   }
   const width = Math.max(2, Math.round(srcWidth * scale) & ~1);
   const height = Math.max(2, Math.round(srcHeight * scale) & ~1);

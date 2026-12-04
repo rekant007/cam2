@@ -92,12 +92,10 @@ body {
   padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: var(--pill);
+  background: rgba(24, 24, 28, 0.88);
   color: var(--text);
   font-family: var(--font);
   cursor: pointer;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   transition: transform 0.14s ease, background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 }
 
@@ -205,10 +203,8 @@ body {
   width: 136px;
   padding: 5px 6px 6px;
   border-radius: 10px;
-  background: rgba(12, 12, 16, 0.72);
+  background: rgba(12, 12, 16, 0.84);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   pointer-events: none;
 }
 
@@ -245,10 +241,8 @@ body {
   gap: 4px;
   padding: 4px;
   border-radius: 999px;
-  background: rgba(14, 14, 18, 0.72);
+  background: rgba(14, 14, 18, 0.84);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 
 .zoom-pill {
@@ -391,12 +385,10 @@ body {
   gap: 8px;
   padding: 7px 14px;
   border-radius: 999px;
-  background: rgba(16, 16, 20, 0.88);
+  background: rgba(16, 16, 20, 0.92);
   border: 1px solid rgba(255, 214, 10, 0.5);
   font-size: 12px;
   font-weight: 600;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .burst-spinner {
@@ -532,10 +524,8 @@ body {
   max-width: 360px;
   padding: 8px 12px;
   border-radius: 14px;
-  background: var(--glass);
+  background: rgba(24, 24, 28, 0.92);
   border: 1px solid var(--border);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
 }
 
 .pro-header {

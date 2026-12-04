@@ -4,7 +4,7 @@
  * digital zoom state (1.0x - 5.0x), and 5-frame rapid ImageBitmap burst capture.
  */
 
-import { computeCapped8MPSize } from '../engine/LuminaPipelineRunner.js';
+import { computeCapped8MPSize, isLowMemoryDevice } from '../engine/LuminaPipelineRunner.js';
 
 export class CameraController {
   constructor(videoElement) {
@@ -28,21 +28,27 @@ export class CameraController {
       throw err;
     }
 
+    const lowMem = isLowMemoryDevice();
     const attempts = [
-      {
-        audio: false,
-        video: {
-          facingMode: { ideal: this.facingMode },
-          width: { ideal: 3264 },
-          height: { ideal: 2448 }
-        }
-      },
+      ...(lowMem
+        ? []
+        : [
+            {
+              audio: false,
+              video: {
+                facingMode: { ideal: this.facingMode },
+                width: { ideal: 3264 },
+                height: { ideal: 2448 }
+              }
+            }
+          ]),
       {
         audio: false,
         video: {
           facingMode: { ideal: this.facingMode },
           width: { ideal: 1920 },
-          height: { ideal: 1440 }
+          height: { ideal: 1440 },
+          frameRate: { ideal: 30, max: 30 }
         }
       },
       {

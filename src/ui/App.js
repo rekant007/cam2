@@ -7,7 +7,7 @@
 
 import { CameraController } from '../camera/CameraController.js';
 import { SharpnessScorer } from '../engine/SharpnessScorer.js';
-import { LuminaPipelineRunner, computeCapped8MPSize } from '../engine/LuminaPipelineRunner.js';
+import { LuminaPipelineRunner, computeCapped8MPSize, isLowMemoryDevice } from '../engine/LuminaPipelineRunner.js';
 
 const MODES = [
   { id: 0, name: 'PHOTO', burstCount: 5 },
@@ -153,7 +153,8 @@ class LivePreviewRenderer {
       }
     }
 
-    const scale = Math.min(1, 960 / Math.max(outW, outH));
+    const maxPreviewDim = isLowMemoryDevice() ? 640 : 720;
+    const scale = Math.min(1, maxPreviewDim / Math.max(outW, outH));
     const pw = Math.max(2, Math.round(outW * scale) & ~1);
     const ph = Math.max(2, Math.round(outH * scale) & ~1);
 
@@ -163,12 +164,20 @@ class LivePreviewRenderer {
     }
 
     gl.viewport(0, 0, pw, ph);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.videoTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
-    this.texW = vw;
-    this.texH = vh;
+    if (this.texW !== vw || this.texH !== vh) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+      this.texW = vw;
+      this.texH = vh;
+    } else {
+      try {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video);
+      } catch {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+      }
+    }
 
     const isPro = state.mode === 3;
     gl.useProgram(this.program);
@@ -318,7 +327,13 @@ class LuminaCamApp {
 
     this.isCapturing = false;
     this.useVideoFallback = false;
+    this.lowMem = isLowMemoryDevice();
     this.rafId = null;
+    this.vfcId = null;
+    this.videoFrameSeq = 0;
+    this.lastRenderedSeq = -1;
+    this.lastPreviewTime = 0;
+    this.previewDirty = true;
     this.focusFadeTimer = null;
     this.toastTimer = null;
     this.currentCompare = null;
@@ -395,10 +410,7 @@ class LuminaCamApp {
 
   async _startCamera(facingMode) {
     this.cameraFallback.classList.add('hidden');
-    if (this.rafId) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
+    this._stopRenderLoop();
 
     if (!this.preview.program && !this.useVideoFallback) {
       await this._initGraphics();
@@ -436,16 +448,47 @@ class LuminaCamApp {
     this.cameraFallback.classList.remove('hidden');
   }
 
+  _stopRenderLoop() {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.vfcId && typeof this.video.cancelVideoFrameCallback === 'function') {
+      this.video.cancelVideoFrameCallback(this.vfcId);
+      this.vfcId = null;
+    }
+  }
+
   _startRenderLoop() {
+    this._stopRenderLoop();
+    this.lastRenderedSeq = -1;
+    this.previewDirty = true;
+
+    const hasVFC = typeof this.video.requestVideoFrameCallback === 'function';
+    if (hasVFC) {
+      const onVideoFrame = () => {
+        if (!this.camera.ready) return;
+        this.videoFrameSeq++;
+        this.vfcId = this.video.requestVideoFrameCallback(onVideoFrame);
+      };
+      this.vfcId = this.video.requestVideoFrameCallback(onVideoFrame);
+    }
+
     const loop = (now) => {
       if (!this.camera.ready) return;
       if (this.compareModal.classList.contains('hidden')) {
-        this.preview.render(this.video, this.state, now * 0.001);
-        if (this.state.histogram && now - this.lastHistTime > 85) {
+        const hasNewFrame = hasVFC ? this.videoFrameSeq !== this.lastRenderedSeq : now - this.lastPreviewTime >= 32;
+        if (hasNewFrame || this.previewDirty || this.state.zebra) {
+          this.lastRenderedSeq = this.videoFrameSeq;
+          this.lastPreviewTime = now;
+          this.previewDirty = false;
+          this.preview.render(this.video, this.state, now * 0.001);
+        }
+        if (this.state.histogram && now - this.lastHistTime > 200) {
           this.lastHistTime = now;
           this._updateHistogram();
         }
-        if (this.state.mode === 1 && this.faceDetector && now - this.lastFaceCheck > 450) {
+        if (this.state.mode === 1 && this.faceDetector && now - this.lastFaceCheck > 550) {
           this.lastFaceCheck = now;
           this._detectFacesLightweight();
         }
@@ -539,6 +582,15 @@ class LuminaCamApp {
   }
 
   _bindEvents() {
+    const markDirty = () => {
+      this.previewDirty = true;
+    };
+    document.querySelector('.top-bar')?.addEventListener('click', markDirty);
+    document.querySelector('.control-deck')?.addEventListener('click', markDirty);
+    document.querySelector('.control-deck')?.addEventListener('input', markDirty);
+    this.viewfinderStage.addEventListener('pointermove', markDirty);
+    this.viewfinderStage.addEventListener('pointerup', markDirty);
+
     this.btnTorch.addEventListener('click', () => this._toggleTorch());
     this.btnZebra.addEventListener('click', () => this._toggleZebra());
     this.btnHistogram.addEventListener('click', () => this._toggleHistogram());
@@ -969,13 +1021,14 @@ class LuminaCamApp {
     setTimeout(() => this.shutterFlash.classList.add('hidden'), 230);
 
     const modeCfg = MODES[this.state.mode];
+    const burstCount = this.lowMem ? Math.min(modeCfg.burstCount, 3) : modeCfg.burstCount;
     this.burstProgressPill.classList.remove('hidden');
     this.burstProgressText.textContent =
-      modeCfg.name === 'NIGHT' ? 'Night 5x Burst (Hold Steady)...' : 'Capturing & Merging...';
+      modeCfg.name === 'NIGHT' ? `Night ${burstCount}x Burst (Hold Steady)...` : 'Capturing & Merging...';
 
     let bitmaps = [];
     try {
-      bitmaps = await this.camera.captureBurst(modeCfg.burstCount, 50, (step, total) => {
+      bitmaps = await this.camera.captureBurst(burstCount, 50, (step, total) => {
         this._setShutterProgress((step / total) * 0.65);
       });
 

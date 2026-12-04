@@ -24,7 +24,8 @@ float luma601(vec3 c) {
 }
 
 void main() {
-  vec2 uv = v_uv;
+  // Flip Y in shader so WebGL avoids slow CPU UNPACK_FLIP_Y_WEBGL copies on mobile video frames
+  vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
   if (u_mirror > 0.5) uv.x = 1.0 - uv.x;
   vec2 sampleUV = clamp((uv - 0.5) * u_cropScale / max(u_zoom, 1.0) + 0.5, vec2(0.001), vec2(0.999));
 
