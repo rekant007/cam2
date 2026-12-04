@@ -6,102 +6,116 @@
   <meta name="theme-color" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="Lumina SteadyCore OIS — 100% client-side computational photography camera PWA with semantic Face/Sky/Background WebGL2 shaders." />
+  <meta name="description" content="LuminaCam — 100% client-side WebGL2 computational camera PWA with 5-frame burst anti-blur, skin-safe sharpening, and flagship color science." />
 
-  <title>Lumina SteadyCore OIS</title>
+  <title>LuminaCam — Pro Computational Camera</title>
 
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div id="app" class="camera-app">
-    <!-- Hidden video stream source (kept opacity-tiny so mobile browsers decode frames continuously) -->
+  <div id="app" class="lumina-app">
     <video id="cameraVideo" autoplay playsinline muted aria-hidden="true"></video>
     <input id="fileInput" type="file" accept="image/*" hidden />
 
-    <!-- Top iOS-inspired Camera Control Bar -->
+    <!-- Top Pro Camera Bar -->
     <header class="top-bar">
-      <button id="btnFlash" class="icon-pill" type="button" aria-label="Toggle Flash">
+      <button id="btnTorch" class="top-pill" type="button" aria-label="Toggle Flash or Torch" aria-pressed="false">
         <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
         </svg>
-        <span id="flashBadge" class="pill-sub">OFF</span>
+        <span id="torchLabel" class="pill-text">OFF</span>
       </button>
 
-      <div id="statusPill" class="hdr-pill" aria-live="polite">
-        <span class="hdr-dot"></span>
-        <span id="statusText">LUMINA STEADYCORE OIS</span>
-      </div>
+      <button id="btnZebra" class="top-pill" type="button" aria-label="Toggle Zebra Highlight Clipping" aria-pressed="false">
+        <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M4 20L20 4M4 12L12 4M12 20L20 12" />
+        </svg>
+        <span class="pill-text">ZEBRA</span>
+      </button>
 
-      <div class="top-right-group">
-        <button id="btnGrid" class="icon-pill" type="button" aria-label="Toggle 3x3 Grid" aria-pressed="false">
-          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.8">
-            <line x1="8" y1="3" x2="8" y2="21" />
-            <line x1="16" y1="3" x2="16" y2="21" />
-            <line x1="3" y1="8" x2="21" y2="8" />
-            <line x1="3" y1="16" x2="21" y2="16" />
-          </svg>
-        </button>
+      <button id="btnHistogram" class="top-pill active" type="button" aria-label="Toggle Live Histogram" aria-pressed="true">
+        <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 20h18" />
+          <path d="M5 20v-6l3-4 4 6 3-9 4 13" />
+        </svg>
+        <span class="pill-text">HIST</span>
+      </button>
 
-        <button id="btnTimer" class="icon-pill" type="button" aria-label="Cycle Self-Timer">
-          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="13" r="8" />
-            <path d="M12 9v4l2.5 1.5" />
-            <path d="M9 2h6" />
-          </svg>
-          <span id="timerBadge" class="pill-sub">OFF</span>
-        </button>
-      </div>
+      <button id="btnGrid" class="top-pill" type="button" aria-label="Toggle Rule of Thirds Grid" aria-pressed="false">
+        <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.9">
+          <line x1="8" y1="3" x2="8" y2="21" />
+          <line x1="16" y1="3" x2="16" y2="21" />
+          <line x1="3" y1="8" x2="21" y2="8" />
+          <line x1="3" y1="16" x2="21" y2="16" />
+        </svg>
+      </button>
+
+      <button id="btnTimer" class="top-pill" type="button" aria-label="Cycle Self-Timer">
+        <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="13" r="8" />
+          <path d="M12 9v4l2.5 1.5" />
+          <path d="M9 2h6" />
+        </svg>
+        <span id="timerLabel" class="pill-text">OFF</span>
+      </button>
+
+      <button id="btnAspect" class="top-pill" type="button" aria-label="Toggle Aspect Ratio">
+        <span id="aspectLabel" class="pill-text">4:3</span>
+      </button>
     </header>
 
-    <!-- Live Viewfinder Stage -->
+    <!-- 60 FPS WebGL2 Live Viewfinder -->
     <main id="viewfinderStage" class="viewfinder-stage">
-      <canvas id="previewCanvas" class="preview-canvas"></canvas>
+      <div id="aspectFrame" class="aspect-frame ratio-4-3">
+        <canvas id="previewCanvas" class="preview-canvas"></canvas>
 
-      <!-- 3x3 Rule-of-Thirds Grid -->
-      <div id="gridOverlay" class="grid-overlay hidden" aria-hidden="true">
-        <div class="grid-line-v v1"></div>
-        <div class="grid-line-v v2"></div>
-        <div class="grid-line-h h1"></div>
-        <div class="grid-line-h h2"></div>
-      </div>
-
-      <!-- Portrait Subject Indicator -->
-      <div id="portraitBadge" class="portrait-badge hidden">
-        <span class="portrait-badge-dot"></span>
-        <span id="portraitBadgeText">NATURAL LIGHT</span>
-      </div>
-
-      <!-- Tap-to-Focus Reticle + iOS Sun Exposure Slider -->
-      <div id="focusReticle" class="focus-reticle hidden" aria-hidden="true">
-        <div class="focus-box">
-          <span class="tick t-top"></span>
-          <span class="tick t-bottom"></span>
-          <span class="tick t-left"></span>
-          <span class="tick t-right"></span>
+        <!-- Rule-of-Thirds Grid -->
+        <div id="gridOverlay" class="grid-overlay hidden" aria-hidden="true">
+          <span class="grid-v v1"></span>
+          <span class="grid-v v2"></span>
+          <span class="grid-h h1"></span>
+          <span class="grid-h h2"></span>
         </div>
 
-        <div id="sunSliderWrap" class="sun-slider-wrap">
-          <div class="sun-track">
-            <div id="sunHandle" class="sun-handle">
-              <svg viewBox="0 0 24 24" class="sun-svg" fill="currentColor">
-                <circle cx="12" cy="12" r="4.2" />
-                <g stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                  <line x1="12" y1="2.2" x2="12" y2="4.8" />
-                  <line x1="12" y1="19.2" x2="12" y2="21.8" />
-                  <line x1="2.2" y1="12" x2="4.8" y2="12" />
-                  <line x1="19.2" y1="12" x2="21.8" y2="12" />
-                  <line x1="5.1" y1="5.1" x2="6.9" y2="6.9" />
-                  <line x1="17.1" y1="17.1" x2="18.9" y2="18.9" />
-                  <line x1="18.9" y1="5.1" x2="17.1" y2="6.9" />
-                  <line x1="6.9" y1="17.1" x2="5.1" y2="18.9" />
-                </g>
-              </svg>
+        <!-- Tap-to-Focus + Exposure Reticle -->
+        <div id="focusReticle" class="focus-reticle hidden" aria-hidden="true">
+          <div class="focus-box"></div>
+          <div id="sunSliderWrap" class="sun-slider-wrap">
+            <div class="sun-track">
+              <div id="sunHandle" class="sun-handle">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                  <circle cx="12" cy="12" r="4.2" />
+                  <g stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <line x1="12" y1="2" x2="12" y2="5" />
+                    <line x1="12" y1="19" x2="12" y2="22" />
+                    <line x1="2" y1="12" x2="5" y2="12" />
+                    <line x1="19" y1="12" x2="22" y2="12" />
+                  </g>
+                </svg>
+              </div>
             </div>
+            <span id="evReadout" class="ev-readout">0.0 EV</span>
           </div>
-          <span id="evReadout" class="ev-readout">0.0 EV</span>
+        </div>
+
+        <!-- Real-time Luminance Histogram Widget -->
+        <aside id="histogramWidget" class="histogram-widget" aria-label="Live Luminance Histogram">
+          <div class="histogram-head">
+            <span>LUMA</span>
+            <span id="clipWarnBadge" class="clip-warn hidden">CLIP</span>
+          </div>
+          <canvas id="histogramCanvas" width="128" height="44"></canvas>
+        </aside>
+
+        <!-- Zoom Pill Controls (1x, 2x, 3x, 5x) -->
+        <div id="zoomPills" class="zoom-pills" role="group" aria-label="Digital Zoom">
+          <button class="zoom-pill active" data-zoom="1" type="button">1x</button>
+          <button class="zoom-pill" data-zoom="2" type="button">2x</button>
+          <button class="zoom-pill" data-zoom="3" type="button">3x</button>
+          <button class="zoom-pill" data-zoom="5" type="button">5x</button>
         </div>
       </div>
 
@@ -110,100 +124,101 @@
         <span id="countdownNumber" class="countdown-number">3</span>
       </div>
 
-      <!-- Burst / Processing Feedback -->
-      <div id="processingOverlay" class="processing-overlay hidden" aria-live="polite">
-        <div class="spinner"></div>
-        <span id="processingLabel">Smart HDR...</span>
+      <!-- Shutter Flash & Burst Progress -->
+      <div id="shutterFlash" class="shutter-flash hidden" aria-hidden="true"></div>
+      <div id="burstProgressPill" class="burst-progress-pill hidden" aria-live="polite">
+        <span class="burst-spinner"></span>
+        <span id="burstProgressText">Capturing &amp; Merging...</span>
       </div>
 
-      <!-- Screen Flash Overlay (Front camera flash) -->
-      <div id="screenFlash" class="screen-flash hidden"></div>
-
-      <!-- Camera Fallback / Permission Prompt -->
+      <!-- Camera Fallback Prompt -->
       <div id="cameraFallback" class="camera-fallback hidden">
         <div class="fallback-card">
-          <div class="fallback-icon">
-            <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="#FFD60A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-              <circle cx="12" cy="13" r="4" />
-            </svg>
-          </div>
-          <h2>Camera Access Needed</h2>
-          <p id="fallbackMsg">Allow camera permission to shoot with Lumora's WebGL2 Smart HDR engine, or enhance an existing photo directly.</p>
+          <div class="fallback-badge">LUMINACAM GPU</div>
+          <h2>Camera Access Unavailable</h2>
+          <p id="fallbackMsg">Allow camera permission over HTTPS/localhost to shoot 5-frame computational bursts, or test the WebGL2 pipeline on an existing photo.</p>
           <div class="fallback-actions">
-            <button id="btnRetryCamera" class="btn-primary-yellow" type="button">Enable Camera</button>
-            <button id="btnFallbackImport" class="btn-secondary-glass" type="button">Enhance Photo from Gallery</button>
+            <button id="btnRetryCamera" class="btn-yellow" type="button">Enable Camera</button>
+            <button id="btnImportFallback" class="btn-glass" type="button">Process Gallery Photo</button>
           </div>
         </div>
       </div>
     </main>
 
-    <!-- Bottom Controls: PRO Sliders + 5-Mode Carousel + Shutter Row -->
+    <!-- Bottom Pro Control Deck -->
     <footer class="control-deck">
-      <!-- PRO Manual Sliders (only visible in PRO mode) -->
+      <!-- PRO Mode Manual Controls Drawer -->
       <section id="proPanel" class="pro-panel hidden" aria-label="Manual Pro Controls">
         <div class="pro-header">
-          <span class="pro-title">PRO MANUAL ENGINE</span>
+          <span class="pro-title">PRO MANUAL CONTROLS</span>
           <button id="btnProReset" class="pro-reset" type="button">Reset</button>
         </div>
-        <div class="pro-sliders-grid">
-          <label class="pro-slider-item">
-            <div class="pro-label-row"><span>EV</span><span id="valProEv">0.0</span></div>
+        <div class="pro-grid">
+          <label class="pro-item">
+            <div class="pro-lbl"><span>EV</span><span id="valProEv">0.0</span></div>
             <input id="proEv" type="range" min="-2.0" max="2.0" step="0.1" value="0" />
           </label>
-          <label class="pro-slider-item">
-            <div class="pro-label-row"><span>WB</span><span id="valProWb">0.0</span></div>
+          <label class="pro-item">
+            <div class="pro-lbl"><span>WB</span><span id="valProWb">0.00</span></div>
             <input id="proWb" type="range" min="-1.0" max="1.0" step="0.05" value="0" />
           </label>
-          <label class="pro-slider-item">
-            <div class="pro-label-row"><span>CTR</span><span id="valProCtr">1.00</span></div>
+          <label class="pro-item">
+            <div class="pro-lbl"><span>CTR</span><span id="valProCtr">1.00</span></div>
             <input id="proCtr" type="range" min="0.6" max="1.45" step="0.05" value="1.0" />
           </label>
-          <label class="pro-slider-item">
-            <div class="pro-label-row"><span>SHP</span><span id="valProShp">1.00</span></div>
+          <label class="pro-item">
+            <div class="pro-lbl"><span>SHP</span><span id="valProShp">1.00</span></div>
             <input id="proShp" type="range" min="0.0" max="2.0" step="0.1" value="1.0" />
           </label>
         </div>
       </section>
 
-      <!-- Flagship Color Science Profile Selector -->
-      <div id="profileBar" class="profile-bar" role="radiogroup" aria-label="Color Science Profile">
-        <button class="profile-pill active" data-profile="0" data-name="LUMINA TRUE" type="button" role="radio" aria-checked="true">LUMINA TRUE</button>
-        <button class="profile-pill" data-profile="1" data-name="VIVID HDR" type="button" role="radio" aria-checked="false">VIVID HDR</button>
-        <button class="profile-pill" data-profile="2" data-name="CINE PORTRAIT" type="button" role="radio" aria-checked="false">CINE PORTRAIT</button>
+      <!-- Profile Intensity Slider (0% - 100%) -->
+      <div class="intensity-row">
+        <span class="intensity-label">LOOK INTENSITY</span>
+        <input id="intensitySlider" class="intensity-slider" type="range" min="0" max="100" step="1" value="85" aria-label="Color Profile Intensity" />
+        <span id="intensityValue" class="intensity-val">85%</span>
       </div>
 
-      <!-- 5-Mode Horizontal Swipe Carousel -->
-      <nav id="modeWheel" class="mode-wheel" aria-label="Camera Modes">
-        <div class="mode-center-dot" aria-hidden="true"></div>
+      <!-- Color Profile Pill Selector (NATURAL, IPHONE, LEICA, ZEISS) -->
+      <div id="profileCarousel" class="profile-pills-bar" role="radiogroup" aria-label="Color Science Profiles">
+        <button class="profile-item" data-profile="0" data-label="NATURAL" type="button" role="radio" aria-checked="false">NATURAL</button>
+        <button class="profile-item active" data-profile="1" data-label="IPHONE PHOTONIC" type="button" role="radio" aria-checked="true">IPHONE</button>
+        <button class="profile-item" data-profile="2" data-label="LEICA AUTHENTIC" type="button" role="radio" aria-checked="false">LEICA</button>
+        <button class="profile-item" data-profile="3" data-label="VIVO ZEISS" type="button" role="radio" aria-checked="false">ZEISS</button>
+      </div>
+
+      <!-- 5 Camera Modes Carousel (PHOTO, PORTRAIT, NIGHT, PRO, DOC) -->
+      <nav id="modeCarousel" class="mode-carousel" aria-label="Camera Modes">
+        <div class="mode-dot" aria-hidden="true"></div>
         <div id="modeTrack" class="mode-track">
-          <button class="mode-item active" data-mode="PHOTO" data-index="0" type="button">PHOTO</button>
-          <button class="mode-item" data-mode="PORTRAIT" data-index="1" type="button">PORTRAIT</button>
-          <button class="mode-item" data-mode="NIGHT" data-index="2" type="button">NIGHT</button>
-          <button class="mode-item" data-mode="PRO" data-index="3" type="button">PRO</button>
-          <button class="mode-item" data-mode="DOC" data-index="4" type="button">DOC</button>
+          <button class="mode-item active" data-mode="0" data-label="PHOTO" type="button">PHOTO</button>
+          <button class="mode-item" data-mode="1" data-label="PORTRAIT" type="button">PORTRAIT</button>
+          <button class="mode-item" data-mode="2" data-label="NIGHT" type="button">NIGHT</button>
+          <button class="mode-item" data-mode="3" data-label="PRO" type="button">PRO</button>
+          <button class="mode-item" data-mode="4" data-label="DOC" type="button">DOC</button>
         </div>
       </nav>
 
       <!-- Shutter Row -->
       <div class="shutter-row">
-        <button id="btnGallery" class="gallery-thumb-btn" type="button" aria-label="Open or Import Photo">
-          <img id="thumbImg" class="thumb-img hidden" alt="Last captured photo" />
-          <svg id="thumbPlaceholder" viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <button id="btnThumbnail" class="thumb-btn" type="button" aria-label="Open Last Capture or Import Photo">
+          <img id="thumbPreview" class="thumb-img hidden" alt="Latest photo thumbnail" />
+          <svg id="thumbEmptyIcon" viewBox="0 0 24 24" class="icon-svg-lg" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="3" width="18" height="18" rx="3" ry="3" />
             <circle cx="8.5" cy="8.5" r="1.5" />
             <polyline points="21 15 16 10 5 21" />
           </svg>
         </button>
 
-        <button id="btnShutter" class="shutter-btn" type="button" aria-label="Capture Photo">
-          <svg class="shutter-progress-ring" viewBox="0 0 84 84" aria-hidden="true">
-            <circle id="shutterRingCircle" cx="42" cy="42" r="38" />
+        <button id="btnShutter" class="shutter-btn" type="button" aria-label="Capture 5-Frame Computational Burst">
+          <svg class="shutter-ring" viewBox="0 0 88 88" aria-hidden="true">
+            <circle id="shutterRingArc" cx="44" cy="44" r="40" />
           </svg>
-          <span class="shutter-inner"></span>
+          <span class="shutter-core"></span>
         </button>
 
-        <button id="btnSwitchCam" class="switch-cam-btn" type="button" aria-label="Switch Camera">
+        <button id="btnSwitchCam" class="switch-btn" type="button" aria-label="Switch Camera">
           <svg viewBox="0 0 24 24" class="icon-svg-lg" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M20 10a8 8 0 0 0-14.9-3M4 4v3h3" />
             <path d="M4 14a8 8 0 0 0 14.9 3M20 20v-3h-3" />
@@ -212,12 +227,12 @@
       </div>
     </footer>
 
-    <!-- Interactive Before / After Comparison Modal -->
-    <section id="reviewModal" class="review-modal hidden" aria-label="Before and After Comparison">
-      <header class="review-top-bar">
-        <button id="btnRetake" class="review-text-btn" type="button">Retake</button>
-        <div id="reviewMeta" class="review-meta-pill">OIS Lock: 0.0px • Face + Sky Masks Active • 120ms</div>
-        <button id="btnShare" class="review-icon-btn hidden" type="button" aria-label="Share Photo">
+    <!-- Full-Screen Before / After Comparison Viewer -->
+    <section id="compareModal" class="compare-modal hidden" aria-label="Before and After Photo Comparison">
+      <header class="compare-top">
+        <button id="btnCloseCompare" class="compare-close-btn" type="button">Back</button>
+        <div id="compareTelemetry" class="compare-telemetry">IPHONE • 1920×1440 • 140ms</div>
+        <button id="btnShare" class="compare-icon-btn hidden" type="button" aria-label="Share Photo">
           <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
             <polyline points="16 6 12 2 8 6" />
@@ -228,15 +243,15 @@
 
       <div id="compareViewport" class="compare-viewport">
         <div id="compareStage" class="compare-stage">
-          <img id="imgBefore" class="compare-img" alt="Raw sensor photo before enhancement" />
-          <img id="imgAfter" class="compare-img compare-img-after" alt="Lumora WebGL enhanced photo" />
+          <img id="imgBefore" class="compare-img" alt="Raw sharpest burst frame" />
+          <img id="imgAfter" class="compare-img compare-img-after" alt="LuminaCam WebGL2 processed frame" />
 
-          <span class="compare-tag tag-before">RAW SENSOR</span>
-          <span id="tagAfter" class="compare-tag tag-after">LUMINA TRUE</span>
+          <span class="compare-pill pill-before">RAW BASE</span>
+          <span id="pillAfter" class="compare-pill pill-after">IPHONE PHOTONIC</span>
 
-          <div id="splitDivider" class="split-divider">
-            <div id="splitHandle" class="split-handle" role="slider" aria-label="Before and After Comparison Slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#000" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <div id="splitLine" class="split-line">
+            <div id="splitKnob" class="split-knob" role="slider" aria-label="Before After Divider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#000" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="9 18 3 12 9 6" />
                 <polyline points="15 6 21 12 15 18" />
               </svg>
@@ -245,23 +260,22 @@
         </div>
       </div>
 
-      <footer class="review-bottom-bar">
-        <span class="compare-hint">Drag slider to compare Raw vs Lumina SteadyCore</span>
-        <button id="btnSaveHD" class="save-hd-btn" type="button">
+      <footer class="compare-bottom">
+        <button id="btnImportNew" class="btn-glass-sm" type="button">Enhance File</button>
+        <button id="btnDownload" class="btn-download" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
             <polyline points="7 10 12 15 17 10" />
             <line x1="12" y1="15" x2="12" y2="3" />
           </svg>
-          <span>Save HD Photo</span>
+          <span>Download HD JPEG</span>
         </button>
       </footer>
     </section>
 
-    <!-- Subtle Toast Notification -->
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./src/ui/App.js"></script>
 </body>
 </html>

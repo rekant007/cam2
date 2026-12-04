@@ -1,7 +1,7 @@
 {
-  "name": "Lumina SteadyCore Camera",
-  "short_name": "Lumina",
-  "description": "100% client-side computational photography camera PWA with semantic Face/Sky/Background WebGL2 shaders.",
+  "name": "LuminaCam — Pro Computational Camera",
+  "short_name": "LuminaCam",
+  "description": "100% client-side WebGL2 computational photography PWA with 5-frame burst alignment, skin-safe sharpening, and flagship color science.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

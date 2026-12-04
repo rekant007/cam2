@@ -1,15 +1,21 @@
-const CACHE_NAME = 'lumina-steadycore-v4';
+const CACHE_NAME = 'luminacam-pwa-v4';
 const APP_SHELL = [
   './',
   './index.html',
-  './style.css',
-  './lumina-steadycore.js',
-  './semantic-masker.js',
-  './app.js',
+  './styles.css',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './icons/icon-maskable-512.png'
+  './icons/icon-maskable-512.png',
+  './src/ui/App.js',
+  './src/camera/CameraController.js',
+  './src/engine/LuminaPipelineRunner.js',
+  './src/engine/SharpnessScorer.js',
+  './src/shaders/quad.vert.glsl',
+  './src/shaders/burstMerge.frag.glsl',
+  './src/shaders/smartSharpen.frag.glsl',
+  './src/shaders/colorScience.frag.glsl',
+  './src/shaders/livePreview.frag.glsl'
 ];
 
 self.addEventListener('install', (event) => {
