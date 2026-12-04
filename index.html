@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#000000" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="description" content="LuminaCam — 100% client-side WebGL2 computational camera PWA with 5-frame burst anti-blur, skin-safe sharpening, and flagship color science." />
@@ -17,7 +18,6 @@
 </head>
 <body>
   <div id="app" class="lumina-app">
-    <video id="cameraVideo" autoplay playsinline muted aria-hidden="true"></video>
     <input id="fileInput" type="file" accept="image/*" hidden />
 
     <!-- Top Pro Camera Bar -->
@@ -70,6 +70,7 @@
     <!-- 60 FPS WebGL2 Live Viewfinder -->
     <main id="viewfinderStage" class="viewfinder-stage">
       <div id="aspectFrame" class="aspect-frame ratio-4-3">
+        <video id="cameraVideo" autoplay playsinline muted aria-hidden="true"></video>
         <canvas id="previewCanvas" class="preview-canvas"></canvas>
 
         <!-- Rule-of-Thirds Grid -->

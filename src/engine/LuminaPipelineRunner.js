@@ -77,6 +77,8 @@ export class LuminaPipelineRunner {
   }
 
   _bindContextEvents() {
+    if (typeof this.canvas.addEventListener !== 'function') return;
+
     this.canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.contextLost = true;
@@ -93,51 +95,86 @@ export class LuminaPipelineRunner {
     });
   }
 
+  async loadShaderSources() {
+    if (!this.shaderSources) {
+      const [vert, burst, sharpen, color, preview] = await Promise.all([
+        fetchShaderSource('./src/shaders/quad.vert.glsl'),
+        fetchShaderSource('./src/shaders/burstMerge.frag.glsl'),
+        fetchShaderSource('./src/shaders/smartSharpen.frag.glsl'),
+        fetchShaderSource('./src/shaders/colorScience.frag.glsl'),
+        fetchShaderSource('./src/shaders/livePreview.frag.glsl')
+      ]);
+      this.shaderSources = { vert, burst, sharpen, color, preview };
+    }
+    return this.shaderSources;
+  }
+
+  _acquireWebGL2Context() {
+    const attrsHigh = {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: true
+    };
+    const attrsCompat = {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: true
+    };
+
+    let gl = this.canvas.getContext('webgl2', attrsHigh) || this.canvas.getContext('webgl2', attrsCompat);
+
+    // Fallback to standard HTMLCanvasElement if OffscreenCanvas lacks WebGL2 on this mobile browser
+    if (!gl && this.useOffscreen) {
+      this.useOffscreen = false;
+      this.canvas = document.createElement('canvas');
+      this.canvas.width = 2;
+      this.canvas.height = 2;
+      this._bindContextEvents();
+      gl = this.canvas.getContext('webgl2', attrsHigh) || this.canvas.getContext('webgl2', attrsCompat);
+    }
+
+    return gl;
+  }
+
   async init() {
     if (this._initPromise && !this.contextLost && this.programs) {
       return this._initPromise;
     }
 
     this._initPromise = (async () => {
-      if (!this.shaderSources) {
-        const [vert, burst, sharpen, color, preview] = await Promise.all([
-          fetchShaderSource('./src/shaders/quad.vert.glsl'),
-          fetchShaderSource('./src/shaders/burstMerge.frag.glsl'),
-          fetchShaderSource('./src/shaders/smartSharpen.frag.glsl'),
-          fetchShaderSource('./src/shaders/colorScience.frag.glsl'),
-          fetchShaderSource('./src/shaders/livePreview.frag.glsl')
-        ]);
-        this.shaderSources = { vert, burst, sharpen, color, preview };
-      }
+      try {
+        await this.loadShaderSources();
 
-      if (!this.gl || this.gl.isContextLost()) {
-        this.gl = this.canvas.getContext('webgl2', {
-          alpha: false,
-          antialias: false,
-          depth: false,
-          stencil: false,
-          powerPreference: 'high-performance',
-          preserveDrawingBuffer: true
-        });
-        if (!this.gl) {
-          throw new Error('WebGL2 is not supported on this device.');
+        if (!this.gl || this.gl.isContextLost()) {
+          this.gl = this._acquireWebGL2Context();
+          if (!this.gl) {
+            throw new Error('WebGL2 is not supported on this device.');
+          }
         }
+
+        const gl = this.gl;
+        this.supportsRGBA16F = Boolean(
+          gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
+        );
+
+        this.vao = gl.createVertexArray();
+        this.programs = {
+          burst: this._createProgram(this.shaderSources.vert, this.shaderSources.burst),
+          sharpen: this._createProgram(this.shaderSources.vert, this.shaderSources.sharpen),
+          color: this._createProgram(this.shaderSources.vert, this.shaderSources.color)
+        };
+
+        this._cacheUniforms();
+        this.contextLost = false;
+      } catch (err) {
+        this._initPromise = null;
+        throw err;
       }
-
-      const gl = this.gl;
-      this.supportsRGBA16F = Boolean(
-        gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
-      );
-
-      this.vao = gl.createVertexArray();
-      this.programs = {
-        burst: this._createProgram(this.shaderSources.vert, this.shaderSources.burst),
-        sharpen: this._createProgram(this.shaderSources.vert, this.shaderSources.sharpen),
-        color: this._createProgram(this.shaderSources.vert, this.shaderSources.color)
-      };
-
-      this._cacheUniforms();
-      this.contextLost = false;
     })();
 
     return this._initPromise;

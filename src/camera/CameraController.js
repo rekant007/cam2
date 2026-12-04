@@ -21,50 +21,140 @@ export class CameraController {
     this.stop();
     this.facingMode = facingMode;
 
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      throw new Error('Camera access requires HTTPS or localhost.');
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      const err = new Error('Camera access requires HTTPS or localhost.');
+      err.name = 'InsecureContextError';
+      err.code = 'INSECURE_CONTEXT';
+      throw err;
     }
 
-    const primaryConstraints = {
-      audio: false,
-      video: {
-        facingMode: { ideal: this.facingMode },
-        width: { ideal: 3264 },
-        height: { ideal: 2448 }
+    const attempts = [
+      {
+        audio: false,
+        video: {
+          facingMode: { ideal: this.facingMode },
+          width: { ideal: 3264 },
+          height: { ideal: 2448 }
+        }
+      },
+      {
+        audio: false,
+        video: {
+          facingMode: { ideal: this.facingMode },
+          width: { ideal: 1920 },
+          height: { ideal: 1440 }
+        }
+      },
+      {
+        audio: false,
+        video: { facingMode: { ideal: this.facingMode } }
+      },
+      {
+        audio: false,
+        video: true
       }
-    };
+    ];
+
+    const fatalErrors = new Set([
+      'NotAllowedError',
+      'PermissionDeniedError',
+      'SecurityError',
+      'NotFoundError',
+      'DevicesNotFoundError'
+    ]);
+
+    let lastErr = null;
+    for (let i = 0; i < attempts.length; i++) {
+      try {
+        this.stream = await navigator.mediaDevices.getUserMedia(attempts[i]);
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (fatalErrors.has(err?.name) || i === attempts.length - 1) {
+          throw err;
+        }
+        // Brief pause allows mobile Camera2/AVCapture HAL to release before fallback attempt
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+
+    if (lastErr || !this.stream) {
+      throw lastErr || new Error('Unable to acquire camera stream.');
+    }
 
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia(primaryConstraints);
-    } catch {
-      // Fallback for budget devices that reject high ideal dimensions
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: this.facingMode }
+      this.video.playsInline = true;
+      this.video.muted = true;
+      this.video.autoplay = true;
+      this.video.setAttribute('playsinline', '');
+      this.video.setAttribute('muted', '');
+      this.video.srcObject = this.stream;
+
+      await this._waitForVideoReady();
+
+      this.track = this.stream.getVideoTracks()[0] || null;
+      this.ready = true;
+
+      if (this.torchOn && this.facingMode === 'environment') {
+        await this.setTorch(true).catch(() => {});
+      }
+
+      return {
+        width: this.video.videoWidth,
+        height: this.video.videoHeight,
+        facingMode: this.facingMode
+      };
+    } catch (err) {
+      this.stop();
+      throw err;
+    }
+  }
+
+  async _waitForVideoReady() {
+    if (this.video.readyState < 1) {
+      await new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          this.video.removeEventListener('loadedmetadata', finish);
+          this.video.removeEventListener('canplay', finish);
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(finish, 2500);
+        this.video.addEventListener('loadedmetadata', finish, { once: true });
+        this.video.addEventListener('canplay', finish, { once: true });
       });
     }
 
-    this.video.srcObject = this.stream;
     await this.video.play();
 
-    this.track = this.stream.getVideoTracks()[0] || null;
-    this.ready = true;
-
-    if (this.torchOn && this.facingMode === 'environment') {
-      await this.setTorch(true).catch(() => {});
+    // Some mobile browsers resolve play() slightly before videoWidth/videoHeight populate
+    if (this.video.videoWidth === 0) {
+      await new Promise((resolve) => {
+        let tries = 0;
+        const poll = () => {
+          if (this.video.videoWidth > 0 || tries++ >= 20) {
+            resolve();
+            return;
+          }
+          setTimeout(poll, 50);
+        };
+        poll();
+      });
     }
-
-    return {
-      width: this.video.videoWidth,
-      height: this.video.videoHeight,
-      facingMode: this.facingMode
-    };
   }
 
   stop() {
     if (this.stream) {
       this.stream.getTracks().forEach((t) => t.stop());
       this.stream = null;
+    }
+    if (this.video) {
+      this.video.pause();
+      this.video.srcObject = null;
     }
     this.track = null;
     this.ready = false;
@@ -142,9 +232,17 @@ export class CameraController {
     const bitmaps = [];
     try {
       for (let i = 0; i < count; i++) {
-        const bmp = needsResize
-          ? await createImageBitmap(this.video, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' })
-          : await createImageBitmap(this.video);
+        let bmp;
+        if (needsResize) {
+          try {
+            bmp = await createImageBitmap(this.video, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
+          } catch {
+            // Some mobile browsers reject resize options on HTMLVideoElement; pipeline handles resizing
+            bmp = await createImageBitmap(this.video);
+          }
+        } else {
+          bmp = await createImageBitmap(this.video);
+        }
         bitmaps.push(bmp);
 
         if (onProgress) onProgress(i + 1, count);

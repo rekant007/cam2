@@ -54,14 +54,21 @@ class LivePreviewRenderer {
 
   init(vertSrc, fragSrc) {
     this.sources = { vert: vertSrc, preview: fragSrc };
-    this.gl = this.canvas.getContext('webgl2', {
-      alpha: false,
-      antialias: false,
-      depth: false,
-      stencil: false,
-      powerPreference: 'high-performance',
-      preserveDrawingBuffer: false
-    });
+    this.gl =
+      this.canvas.getContext('webgl2', {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        powerPreference: 'high-performance',
+        preserveDrawingBuffer: false
+      }) ||
+      this.canvas.getContext('webgl2', {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false
+      });
     if (!this.gl) throw new Error('WebGL2 is required for live viewfinder.');
 
     const gl = this.gl;
@@ -122,6 +129,7 @@ class LivePreviewRenderer {
 
   render(video, state, timeSec) {
     if (this.contextLost || !this.program || !video || video.readyState < 2 || video.videoWidth === 0) return;
+    if (!this.gl || this.gl.isContextLost()) return;
 
     const gl = this.gl;
     const vw = video.videoWidth;
@@ -158,14 +166,9 @@ class LivePreviewRenderer {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.videoTex);
-
-    if (this.texW !== vw || this.texH !== vh) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
-      this.texW = vw;
-      this.texH = vh;
-    } else {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video);
-    }
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    this.texW = vw;
+    this.texH = vh;
 
     const isPro = state.mode === 3;
     gl.useProgram(this.program);
@@ -314,6 +317,7 @@ class LuminaCamApp {
     };
 
     this.isCapturing = false;
+    this.useVideoFallback = false;
     this.rafId = null;
     this.focusFadeTimer = null;
     this.toastTimer = null;
@@ -329,17 +333,33 @@ class LuminaCamApp {
     this._updateModeUI(this.state.mode, false);
     this._registerSW();
 
+    await this._initGraphics();
+    await this._startCamera();
+  }
+
+  async _initGraphics() {
+    if (this.preview.program && this.pipeline.programs) return;
+
     try {
-      await this.pipeline.init();
-      const sources = this.pipeline.getShaderSources();
-      this.preview.init(sources.vert, sources.preview);
+      const sources = await this.pipeline.loadShaderSources();
+      if (!this.preview.program) {
+        this.preview.init(sources.vert, sources.preview);
+      }
+      this.useVideoFallback = false;
+      this.previewCanvas.classList.remove('hidden');
+      this.video.classList.remove('video-direct-preview');
     } catch (err) {
-      console.error('WebGL2 init error:', err);
-      this._showCameraFallback('WebGL2 initialization failed on this browser.');
-      return;
+      console.warn('WebGL2 live preview unavailable, using direct video fallback:', err);
+      this.useVideoFallback = true;
+      this.previewCanvas.classList.add('hidden');
+      this.video.classList.add('video-direct-preview');
     }
 
-    await this._startCamera();
+    if (!this.pipeline.programs) {
+      this.pipeline.init().catch((err) => {
+        console.warn('WebGL2 capture pipeline deferred/unavailable:', err);
+      });
+    }
   }
 
   async _registerSW() {
@@ -352,6 +372,27 @@ class LuminaCamApp {
     }
   }
 
+  _formatCameraError(err) {
+    const name = err?.name || '';
+    const msg = err?.message || '';
+    if (err?.code === 'INSECURE_CONTEXT' || name === 'InsecureContextError') {
+      return 'Camera requires HTTPS or localhost. Open this app over HTTPS (not plain HTTP LAN IP) to use your phone camera, or process a gallery photo below.';
+    }
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+      return 'Camera permission was denied. Enable camera access in your phone browser settings, then tap Enable Camera.';
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return 'No camera detected on this device. You can still enhance an existing photo from your gallery.';
+    }
+    if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') {
+      return `Phone camera is busy or could not start (${name}). Close other camera apps and tap Enable Camera.`;
+    }
+    if (name === 'OverconstrainedError') {
+      return `Camera resolution/lens constraint unsupported (${err.constraint || name}). Tap Enable Camera to retry.`;
+    }
+    return `Camera unavailable (${name || 'Error'}${msg ? `: ${msg}` : ''}). Test LuminaCam on a gallery photo below.`;
+  }
+
   async _startCamera(facingMode) {
     this.cameraFallback.classList.add('hidden');
     if (this.rafId) {
@@ -359,17 +400,34 @@ class LuminaCamApp {
       this.rafId = null;
     }
 
+    if (!this.preview.program && !this.useVideoFallback) {
+      await this._initGraphics();
+    }
+
     try {
       const info = await this.camera.start(facingMode);
       this.state.mirror = info.facingMode === 'user';
-      this._startRenderLoop();
+      this.video.classList.toggle('mirrored', this.useVideoFallback && this.state.mirror);
+
+      if (this.camera.track) {
+        this.camera.track.addEventListener(
+          'ended',
+          () => {
+            if (document.visibilityState === 'visible' && this.camera.ready) {
+              this.camera.ready = false;
+              this._showCameraFallback('Camera stream stopped unexpectedly. Tap Enable Camera to reconnect.');
+            }
+          },
+          { once: true }
+        );
+      }
+
+      if (!this.useVideoFallback) {
+        this._startRenderLoop();
+      }
     } catch (err) {
       console.warn('Camera unavailable:', err);
-      this._showCameraFallback(
-        err.name === 'NotAllowedError'
-          ? 'Camera permission was denied. Allow camera access or process an existing photo from your gallery.'
-          : 'No live camera stream detected. Test LuminaCam GPU sharpening & color science on any gallery photo.'
-      );
+      this._showCameraFallback(this._formatCameraError(err));
     }
   }
 
@@ -532,6 +590,15 @@ class LuminaCamApp {
     this._bindModeSwipe();
     this._bindViewfinderTouch();
     this._bindCompareModal();
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        const trackEnded = !this.camera.track || this.camera.track.readyState === 'ended';
+        if (this.cameraFallback.classList.contains('hidden') && (!this.camera.ready || trackEnded) && !this.isCapturing) {
+          this._startCamera(this.camera.facingMode);
+        }
+      }
+    });
   }
 
   _bindProSliders() {
