@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="Lumora Camera — 100% client-side computational photography camera PWA with Smart HDR, Portrait Bokeh, and Night Mode." />
+
+  <title>Lumora Camera</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="app" class="camera-app">
+    <!-- Hidden video stream source (kept opacity-tiny so mobile browsers decode frames continuously) -->
+    <video id="cameraVideo" autoplay playsinline muted aria-hidden="true"></video>
+    <input id="fileInput" type="file" accept="image/*" hidden />
+
+    <!-- Top iOS-inspired Camera Control Bar -->
+    <header class="top-bar">
+      <button id="btnFlash" class="icon-pill" type="button" aria-label="Toggle Flash">
+        <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+        </svg>
+        <span id="flashBadge" class="pill-sub">OFF</span>
+      </button>
+
+      <div id="statusPill" class="hdr-pill" aria-live="polite">
+        <span class="hdr-dot"></span>
+        <span id="statusText">SMART HDR</span>
+      </div>
+
+      <div class="top-right-group">
+        <button id="btnGrid" class="icon-pill" type="button" aria-label="Toggle 3x3 Grid" aria-pressed="false">
+          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.8">
+            <line x1="8" y1="3" x2="8" y2="21" />
+            <line x1="16" y1="3" x2="16" y2="21" />
+            <line x1="3" y1="8" x2="21" y2="8" />
+            <line x1="3" y1="16" x2="21" y2="16" />
+          </svg>
+        </button>
+
+        <button id="btnTimer" class="icon-pill" type="button" aria-label="Cycle Self-Timer">
+          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="13" r="8" />
+            <path d="M12 9v4l2.5 1.5" />
+            <path d="M9 2h6" />
+          </svg>
+          <span id="timerBadge" class="pill-sub">OFF</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Live Viewfinder Stage -->
+    <main id="viewfinderStage" class="viewfinder-stage">
+      <canvas id="previewCanvas" class="preview-canvas"></canvas>
+
+      <!-- 3x3 Rule-of-Thirds Grid -->
+      <div id="gridOverlay" class="grid-overlay hidden" aria-hidden="true">
+        <div class="grid-line-v v1"></div>
+        <div class="grid-line-v v2"></div>
+        <div class="grid-line-h h1"></div>
+        <div class="grid-line-h h2"></div>
+      </div>
+
+      <!-- Portrait Subject Indicator -->
+      <div id="portraitBadge" class="portrait-badge hidden">
+        <span class="portrait-badge-dot"></span>
+        <span id="portraitBadgeText">NATURAL LIGHT</span>
+      </div>
+
+      <!-- Tap-to-Focus Reticle + iOS Sun Exposure Slider -->
+      <div id="focusReticle" class="focus-reticle hidden" aria-hidden="true">
+        <div class="focus-box">
+          <span class="tick t-top"></span>
+          <span class="tick t-bottom"></span>
+          <span class="tick t-left"></span>
+          <span class="tick t-right"></span>
+        </div>
+
+        <div id="sunSliderWrap" class="sun-slider-wrap">
+          <div class="sun-track">
+            <div id="sunHandle" class="sun-handle">
+              <svg viewBox="0 0 24 24" class="sun-svg" fill="currentColor">
+                <circle cx="12" cy="12" r="4.2" />
+                <g stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <line x1="12" y1="2.2" x2="12" y2="4.8" />
+                  <line x1="12" y1="19.2" x2="12" y2="21.8" />
+                  <line x1="2.2" y1="12" x2="4.8" y2="12" />
+                  <line x1="19.2" y1="12" x2="21.8" y2="12" />
+                  <line x1="5.1" y1="5.1" x2="6.9" y2="6.9" />
+                  <line x1="17.1" y1="17.1" x2="18.9" y2="18.9" />
+                  <line x1="18.9" y1="5.1" x2="17.1" y2="6.9" />
+                  <line x1="6.9" y1="17.1" x2="5.1" y2="18.9" />
+                </g>
+              </svg>
+            </div>
+          </div>
+          <span id="evReadout" class="ev-readout">0.0 EV</span>
+        </div>
+      </div>
+
+      <!-- Countdown Overlay -->
+      <div id="countdownOverlay" class="countdown-overlay hidden" aria-live="assertive">
+        <span id="countdownNumber" class="countdown-number">3</span>
+      </div>
+
+      <!-- Burst / Processing Feedback -->
+      <div id="processingOverlay" class="processing-overlay hidden" aria-live="polite">
+        <div class="spinner"></div>
+        <span id="processingLabel">Smart HDR...</span>
+      </div>
+
+      <!-- Screen Flash Overlay (Front camera flash) -->
+      <div id="screenFlash" class="screen-flash hidden"></div>
+
+      <!-- Camera Fallback / Permission Prompt -->
+      <div id="cameraFallback" class="camera-fallback hidden">
+        <div class="fallback-card">
+          <div class="fallback-icon">
+            <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="#FFD60A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+              <circle cx="12" cy="13" r="4" />
+            </svg>
+          </div>
+          <h2>Camera Access Needed</h2>
+          <p id="fallbackMsg">Allow camera permission to shoot with Lumora's WebGL2 Smart HDR engine, or enhance an existing photo directly.</p>
+          <div class="fallback-actions">
+            <button id="btnRetryCamera" class="btn-primary-yellow" type="button">Enable Camera</button>
+            <button id="btnFallbackImport" class="btn-secondary-glass" type="button">Enhance Photo from Gallery</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Controls: PRO Sliders + 5-Mode Carousel + Shutter Row -->
+    <footer class="control-deck">
+      <!-- PRO Manual Sliders (only visible in PRO mode) -->
+      <section id="proPanel" class="pro-panel hidden" aria-label="Manual Pro Controls">
+        <div class="pro-header">
+          <span class="pro-title">PRO MANUAL ENGINE</span>
+          <button id="btnProReset" class="pro-reset" type="button">Reset</button>
+        </div>
+        <div class="pro-sliders-grid">
+          <label class="pro-slider-item">
+            <div class="pro-label-row"><span>EV</span><span id="valProEv">0.0</span></div>
+            <input id="proEv" type="range" min="-2.0" max="2.0" step="0.1" value="0" />
+          </label>
+          <label class="pro-slider-item">
+            <div class="pro-label-row"><span>WB</span><span id="valProWb">0.0</span></div>
+            <input id="proWb" type="range" min="-1.0" max="1.0" step="0.05" value="0" />
+          </label>
+          <label class="pro-slider-item">
+            <div class="pro-label-row"><span>CTR</span><span id="valProCtr">1.00</span></div>
+            <input id="proCtr" type="range" min="0.6" max="1.45" step="0.05" value="1.0" />
+          </label>
+          <label class="pro-slider-item">
+            <div class="pro-label-row"><span>SHP</span><span id="valProShp">1.00</span></div>
+            <input id="proShp" type="range" min="0.0" max="2.0" step="0.1" value="1.0" />
+          </label>
+        </div>
+      </section>
+
+      <!-- 5-Mode Horizontal Swipe Carousel -->
+      <nav id="modeWheel" class="mode-wheel" aria-label="Camera Modes">
+        <div class="mode-center-dot" aria-hidden="true"></div>
+        <div id="modeTrack" class="mode-track">
+          <button class="mode-item active" data-mode="PHOTO" data-index="0" type="button">PHOTO</button>
+          <button class="mode-item" data-mode="PORTRAIT" data-index="1" type="button">PORTRAIT</button>
+          <button class="mode-item" data-mode="NIGHT" data-index="2" type="button">NIGHT</button>
+          <button class="mode-item" data-mode="PRO" data-index="3" type="button">PRO</button>
+          <button class="mode-item" data-mode="DOC" data-index="4" type="button">DOC</button>
+        </div>
+      </nav>
+
+      <!-- Shutter Row -->
+      <div class="shutter-row">
+        <button id="btnGallery" class="gallery-thumb-btn" type="button" aria-label="Open or Import Photo">
+          <img id="thumbImg" class="thumb-img hidden" alt="Last captured photo" />
+          <svg id="thumbPlaceholder" viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="3" ry="3" />
+            <circle cx="8.5" cy="8.5" r="1.5" />
+            <polyline points="21 15 16 10 5 21" />
+          </svg>
+        </button>
+
+        <button id="btnShutter" class="shutter-btn" type="button" aria-label="Capture Photo">
+          <svg class="shutter-progress-ring" viewBox="0 0 84 84" aria-hidden="true">
+            <circle id="shutterRingCircle" cx="42" cy="42" r="38" />
+          </svg>
+          <span class="shutter-inner"></span>
+        </button>
+
+        <button id="btnSwitchCam" class="switch-cam-btn" type="button" aria-label="Switch Camera">
+          <svg viewBox="0 0 24 24" class="icon-svg-lg" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 10a8 8 0 0 0-14.9-3M4 4v3h3" />
+            <path d="M4 14a8 8 0 0 0 14.9 3M20 20v-3h-3" />
+          </svg>
+        </button>
+      </div>
+    </footer>
+
+    <!-- Interactive Before / After Comparison Modal -->
+    <section id="reviewModal" class="review-modal hidden" aria-label="Before and After Comparison">
+      <header class="review-top-bar">
+        <button id="btnRetake" class="review-text-btn" type="button">Retake</button>
+        <div id="reviewMeta" class="review-meta-pill">SMART HDR • 1920×1440 • 120ms</div>
+        <button id="btnShare" class="review-icon-btn hidden" type="button" aria-label="Share Photo">
+          <svg viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+            <polyline points="16 6 12 2 8 6" />
+            <line x1="12" y1="2" x2="12" y2="15" />
+          </svg>
+        </button>
+      </header>
+
+      <div id="compareViewport" class="compare-viewport">
+        <div id="compareStage" class="compare-stage">
+          <img id="imgBefore" class="compare-img" alt="Raw sensor photo before enhancement" />
+          <img id="imgAfter" class="compare-img compare-img-after" alt="Lumora WebGL enhanced photo" />
+
+          <span class="compare-tag tag-before">RAW SENSOR</span>
+          <span class="compare-tag tag-after">LUMORA HDR</span>
+
+          <div id="splitDivider" class="split-divider">
+            <div id="splitHandle" class="split-handle" role="slider" aria-label="Before and After Comparison Slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#000" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 18 3 12 9 6" />
+                <polyline points="15 6 21 12 15 18" />
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="review-bottom-bar">
+        <span class="compare-hint">Drag slider to compare Raw vs Lumora</span>
+        <button id="btnSaveHD" class="save-hd-btn" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span>Save HD Photo</span>
+        </button>
+      </footer>
+    </section>
+
+    <!-- Subtle Toast Notification -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
